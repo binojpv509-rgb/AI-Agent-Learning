@@ -1,0 +1,9 @@
+dotenv
+langchain_community
+langchain_groq
+sentence-transformers
+beautifulsoup4
+ipywidgets
+--upgrade jupyterlab
+jupyter nbextension enable --py widgetsnbextension
+faiss-cpu

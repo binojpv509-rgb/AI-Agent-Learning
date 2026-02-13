@@ -1,0 +1,9 @@
+
+langchain
+python-dotenv
+langchain_community
+bs4
+sentence-transformers
+faiss-cpu
+langchain_groq
+ipykernel

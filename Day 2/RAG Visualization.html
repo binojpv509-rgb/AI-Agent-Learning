@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Architecture Visualizer</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0f172a; color: white; font-family: 'Inter', sans-serif; }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+        .connection-line {
+            stroke-dasharray: 10;
+            animation: dash 1s linear infinite;
+        }
+        @keyframes dash {
+            to { stroke-dashoffset: -20; }
+        }
+        .pulse {
+            animation: pulse-animation 2s infinite;
+        }
+        @keyframes pulse-animation {
+            0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(56, 189, 248, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+        }
+        /* Custom scrollbar for code blocks */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- Icons (Inline SVG for reliability) ---
+        const Icons = {
+            File: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>,
+            Scissors: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
+            Database: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>,
+            Brain: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/></svg>,
+            Search: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>,
+            Link: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>,
+            Message: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>,
+            Layers: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>,
+            Grid: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        };
+
+        const RAGSteps = [
+            {
+                title: "1. Load Document",
+                description: "The raw file (PDF, Webpage) is loaded into the system memory.",
+                code: `loader = WebBaseLoader("https://...")\ndocs = loader.load()`,
+                activeNodes: ['loader', 'doc'],
+                animationType: 'ingest'
+            },
+            {
+                title: "2. Split Document",
+                description: "The large text is chopped into smaller, manageable 'chunks'.",
+                code: `text_splitter = RecursiveCharacterTextSplitter(...)\nsplits = text_splitter.split_documents(docs)`,
+                activeNodes: ['loader', 'splitter', 'chunks'],
+                animationType: 'split'
+            },
+            {
+                title: "3. Vectorize & Store",
+                description: "Chunks are converted to math (vectors) and saved in a database.",
+                code: `embeddings = OpenAIEmbeddings()\nvectorstore = FAISS.from_documents(splits, embeddings)`,
+                activeNodes: ['splitter', 'chunks', 'db'],
+                animationType: 'store'
+            },
+            {
+                title: "4. Create Retriever",
+                description: "We create a 'Search Engine' interface for our database.",
+                code: `retriever = vectorstore.as_retriever()`,
+                activeNodes: ['db', 'retriever'],
+                animationType: 'highlight-retriever'
+            },
+            {
+                title: "5. Initialize LLM & Prompt",
+                description: "The Brain (LLM) and the Instructions (Prompt) are prepared.",
+                code: `llm = ChatOpenAI()\nprompt = ChatPromptTemplate.from_template(...)`,
+                activeNodes: ['llm', 'prompt'],
+                animationType: 'highlight-brain'
+            },
+            {
+                title: "6. Create Chains",
+                description: "Document Chain handles formatting. Retrieval Chain connects everything.",
+                code: `doc_chain = create_stuff_documents_chain(llm, prompt)\nretrieval_chain = create_retrieval_chain(retriever, doc_chain)`,
+                activeNodes: ['retrieval_chain', 'doc_chain'],
+                animationType: 'connect-chains'
+            },
+            {
+                title: "7. Invoke (Run)",
+                description: "User asks a question. The system fetches data and generates an answer.",
+                code: `response = retrieval_chain.invoke({"input": "..."})`,
+                activeNodes: ['user', 'retrieval_chain', 'retriever', 'db', 'doc_chain', 'prompt', 'llm', 'answer'],
+                animationType: 'flow-execution'
+            }
+        ];
+
+        function App() {
+            const [currentStep, setCurrentStep] = useState(0);
+
+            const nextStep = () => setCurrentStep(prev => Math.min(prev + 1, RAGSteps.length - 1));
+            const prevStep = () => setCurrentStep(prev => Math.max(prev - 1, 0));
+
+            return (
+                <div className="min-h-screen flex flex-col p-4 md:p-8 max-w-6xl mx-auto">
+                    <header className="mb-8 flex justify-between items-center">
+                        <div>
+                            <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-blue-500">RAG Architecture Visualizer</h1>
+                            <p className="text-slate-400 text-sm mt-1">Step-by-step Interactive Implementation Guide</p>
+                        </div>
+                        <div className="text-right hidden md:block">
+                            <div className="text-xs text-slate-500 uppercase tracking-wider">Phase</div>
+                            <div className="text-cyan-400 font-mono">
+                                {currentStep < 3 ? "INDEXING" : currentStep < 6 ? "SETUP" : "EXECUTION"}
+                            </div>
+                        </div>
+                    </header>
+
+                    <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
+                        
+                        {/* LEFT: VISUALIZATION CANVAS */}
+                        <div className="lg:col-span-2 glass-panel rounded-2xl p-6 relative overflow-hidden min-h-[400px] flex items-center justify-center bg-slate-900">
+                            
+                            {/* Grid Background */}
+                            <div className="absolute inset-0 opacity-10" 
+                                style={{backgroundImage: 'radial-gradient(#475569 1px, transparent 1px)', backgroundSize: '20px 20px'}}>
+                            </div>
+
+                            {/* --- COMPONENT NODES --- */}
+                            <div className="relative w-full h-full max-w-lg aspect-square">
+                                
+                                {/* 1. Loader & Doc */}
+                                <Node 
+                                    x="10%" y="10%" 
+                                    icon={<Icons.File />} 
+                                    label="Loader" 
+                                    color="text-pink-400"
+                                    isActive={currentStep >= 0}
+                                />
+                                
+                                {/* 2. Splitter */}
+                                <Node 
+                                    x="40%" y="10%" 
+                                    icon={<Icons.Scissors />} 
+                                    label="Splitter" 
+                                    color="text-orange-400" 
+                                    isActive={currentStep >= 1}
+                                />
+
+                                {/* 3. Vector Store */}
+                                <Node 
+                                    x="80%" y="10%" 
+                                    icon={<Icons.Database />} 
+                                    label="Vector Store" 
+                                    color="text-amber-400"
+                                    isActive={currentStep >= 2}
+                                />
+
+                                {/* 4. Retriever */}
+                                <Node 
+                                    x="80%" y="40%" 
+                                    icon={<Icons.Search />} 
+                                    label="Retriever" 
+                                    color="text-purple-400"
+                                    isActive={currentStep >= 3}
+                                />
+
+                                {/* 5. Prompt Template */}
+                                <Node 
+                                    x="50%" y="60%" 
+                                    icon={<Icons.Grid />} 
+                                    label="Prompt" 
+                                    color="text-gray-300"
+                                    isActive={currentStep >= 4}
+                                />
+
+                                {/* 6. LLM */}
+                                <Node 
+                                    x="50%" y="85%" 
+                                    icon={<Icons.Brain />} 
+                                    label="LLM" 
+                                    color="text-green-400"
+                                    isActive={currentStep >= 4}
+                                />
+
+                                {/* 7. Document Chain (Group) */}
+                                <div className={`absolute transition-all duration-700 border-2 border-dashed border-blue-500/30 rounded-xl p-2
+                                    ${currentStep >= 5 ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}
+                                    style={{left: '35%', top: '55%', width: '30%', height: '40%'}}>
+                                    <div className="absolute -top-3 left-2 bg-slate-900 text-xs text-blue-400 px-1">Document Chain</div>
+                                </div>
+
+                                {/* 8. Retrieval Chain (Group) */}
+                                <div className={`absolute transition-all duration-700 border-2 border-dotted border-cyan-500/30 rounded-xl
+                                    ${currentStep >= 5 ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}
+                                    style={{left: '30%', top: '30%', width: '65%', height: '70%'}}>
+                                    <div className="absolute -top-3 right-4 bg-slate-900 text-xs text-cyan-400 px-1">Retrieval Chain</div>
+                                </div>
+
+                                {/* 9. User Input */}
+                                <Node 
+                                    x="10%" y="40%" 
+                                    icon={<Icons.Message />} 
+                                    label="User Query" 
+                                    color="text-white"
+                                    isActive={currentStep >= 6}
+                                />
+
+                                {/* ANIMATED PARTICLES */}
+                                <Particles step={currentStep} />
+
+                            </div>
+                        </div>
+
+                        {/* RIGHT: EXPLANATION PANEL */}
+                        <div className="flex flex-col gap-4">
+                            
+                            {/* Controls */}
+                            <div className="flex gap-2">
+                                <button onClick={prevStep} disabled={currentStep === 0} 
+                                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 rounded-lg font-medium transition-colors">
+                                    Previous
+                                </button>
+                                <button onClick={nextStep} disabled={currentStep === RAGSteps.length - 1} 
+                                    className="flex-1 py-3 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:bg-slate-700 rounded-lg font-bold text-white transition-colors shadow-lg shadow-cyan-500/20">
+                                    {currentStep === RAGSteps.length - 1 ? "Complete" : "Next Step"}
+                                </button>
+                            </div>
+
+                            {/* Info Card */}
+                            <div className="glass-panel p-6 rounded-xl flex-1 flex flex-col transition-all duration-300">
+                                <div className="flex items-center gap-3 mb-4">
+                                    <div className="w-8 h-8 rounded-full bg-cyan-500/20 flex items-center justify-center text-cyan-400 font-bold border border-cyan-500/50">
+                                        {currentStep + 1}
+                                    </div>
+                                    <h2 className="text-xl font-bold text-white">{RAGSteps[currentStep].title}</h2>
+                                </div>
+                                
+                                <p className="text-slate-300 mb-6 leading-relaxed">
+                                    {RAGSteps[currentStep].description}
+                                </p>
+
+                                <div className="mt-auto">
+                                    <div className="text-xs text-slate-500 uppercase font-bold mb-2 tracking-wider">Python Implementation</div>
+                                    <div className="bg-slate-950 rounded-lg p-4 border border-slate-800 overflow-x-auto">
+                                        <pre className="text-sm font-mono text-cyan-300">
+                                            {RAGSteps[currentStep].code}
+                                        </pre>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                    
+                    <div className="mt-6 text-center text-xs text-slate-600">
+                        Generated by Gemini • RAG Visualization Capsule
+                    </div>
+                </div>
+            );
+        }
+
+        // --- Helper Components ---
+
+        function Node({ x, y, icon, label, color, isActive }) {
+            return (
+                <div 
+                    className={`absolute transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-2 transition-all duration-500 
+                    ${isActive ? 'opacity-100 scale-100' : 'opacity-20 scale-90 blur-[1px]'}`}
+                    style={{ left: x, top: y }}
+                >
+                    <div className={`w-14 h-14 rounded-2xl bg-slate-800 border-2 ${isActive ? 'border-cyan-500/50 shadow-[0_0_20px_rgba(34,211,238,0.2)]' : 'border-slate-700'} flex items-center justify-center ${color}`}>
+                        {icon}
+                    </div>
+                    <span className={`text-xs font-medium bg-slate-900/80 px-2 py-1 rounded ${isActive ? 'text-white' : 'text-slate-600'}`}>
+                        {label}
+                    </span>
+                </div>
+            );
+        }
+
+        function Particles({ step }) {
+            // This component handles the moving dots logic based on the current step
+            
+            // Step 0: Ingest (Doc -> Splitter)
+            if (step === 0) return <FlowPath fromX="10%" fromY="10%" toX="40%" toY="10%" active={true} />;
+            
+            // Step 1: Split (Splitter -> DB)
+            if (step === 1) return (
+                <>
+                    <FlowPath fromX="40%" fromY="10%" toX="80%" toY="10%" active={true} delay={0} />
+                    <FlowPath fromX="40%" fromY="10%" toX="80%" toY="10%" active={true} delay={0.2} />
+                    <FlowPath fromX="40%" fromY="10%" toX="80%" toY="10%" active={true} delay={0.4} />
+                </>
+            );
+
+            // Step 2-5: Static connections showing architecture
+            if (step >= 2 && step < 6) return (
+                 <>
+                    {/* Database -> Retriever */}
+                    <Line x1="80%" y1="10%" x2="80%" y2="40%" opacity={step >= 3 ? 1 : 0.2} />
+                    {/* Retriever -> Prompt */}
+                    <Line x1="80%" y1="40%" x2="50%" y2="60%" opacity={step >= 5 ? 0.5 : 0} />
+                    {/* Prompt -> LLM */}
+                    <Line x1="50%" y1="60%" x2="50%" y2="85%" opacity={step >= 5 ? 0.5 : 0} />
+                 </>
+            );
+
+            // Step 6: Execution Flow (The "Run" phase)
+            if (step === 6) return (
+                <>
+                    {/* 1. Query to Retriever */}
+                    <FlowPath fromX="10%" fromY="40%" toX="80%" toY="40%" active={true} duration={1} />
+                    
+                    {/* 2. Retriever to Prompt (Docs) */}
+                    <FlowPath fromX="80%" fromY="40%" toX="50%" toY="60%" active={true} delay={1} duration={0.8} color="bg-amber-400" />
+                    
+                    {/* 3. Query to Prompt (Input) */}
+                    <FlowPath fromX="10%" fromY="40%" toX="50%" toY="60%" active={true} delay={1} duration={0.8} />
+
+                    {/* 4. Prompt to LLM */}
+                    <FlowPath fromX="50%" fromY="60%" toX="50%" fromY="85%" active={true} delay={1.8} duration={0.5} color="bg-green-400" />
+
+                     {/* 5. LLM Output */}
+                     <div className="absolute text-green-400 font-bold text-sm animate-bounce" style={{left: '60%', top: '85%', animationDelay: '2.5s'}}>
+                        ANSWER
+                     </div>
+                </>
+            );
+
+            return null;
+        }
+
+        function Line({ x1, y1, x2, y2, opacity }) {
+            // Calculate length and angle for a div to act as a line (easier for relative % coordinates in HTML)
+            // But SVG is cleaner for lines. We'll use a full size SVG overlay for static lines.
+            return (
+                <svg className="absolute inset-0 w-full h-full pointer-events-none">
+                    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#475569" strokeWidth="2" strokeDasharray="5,5" opacity={opacity} />
+                </svg>
+            )
+        }
+
+        function FlowPath({ fromX, fromY, toX, toY, active, delay = 0, duration = 1, color = "bg-cyan-400" }) {
+            // Simplified particle animation using CSS keyframes dynamically injected would be complex.
+            // We will use a simple inline style transition approach.
+            
+            const [pos, setPos] = useState({ left: fromX, top: fromY, opacity: 0 });
+
+            useEffect(() => {
+                if (!active) return;
+                
+                // Reset
+                setPos({ left: fromX, top: fromY, opacity: 1 });
+
+                // Animate
+                const timer = setTimeout(() => {
+                    setPos({ left: toX, top: toY, opacity: 0 }); // Fade out at end
+                }, delay * 1000 + 50);
+
+                // Loop
+                const loop = setInterval(() => {
+                    setPos({ left: fromX, top: fromY, opacity: 0, transition: 'none' });
+                    setTimeout(() => {
+                        setPos({ left: toX, top: toY, opacity: 1, transition: `all ${duration}s ease-in-out` });
+                    }, 50);
+                }, (duration + delay + 1) * 1000);
+
+                return () => { clearTimeout(timer); clearInterval(loop); };
+            }, [active, fromX, fromY, toX, toY, delay, duration]);
+
+            return (
+                <div 
+                    className={`absolute w-3 h-3 rounded-full ${color} shadow-[0_0_10px_currentColor] z-10 pointer-events-none`}
+                    style={{ 
+                        left: pos.left, 
+                        top: pos.top, 
+                        opacity: pos.opacity,
+                        transition: pos.transition || `all ${duration}s ease-in-out`,
+                        transitionDelay: `${delay}s`
+                    }}
+                />
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
